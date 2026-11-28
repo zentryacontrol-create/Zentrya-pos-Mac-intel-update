@@ -1,0 +1,55 @@
+# PUBLICAR ZENTRYA POS MAC — Intel (sin computadora, desde el teléfono)
+# Repositorio: zentryacontrol-create/Zentrya-pos-Mac-intel-update
+# (En ese repositorio) 1) Add file > Create new file > nombre:  .github/workflows/publicar-mac-intel.yml  > pega TODO este contenido > Commit.
+# 2) Add file > Upload files: sube las partes de Intel (Zentrya-POS-Mac-Intel-<versión>.zip y .z01, .z02...)
+#    dentro de la carpeta "partes".
+# 3) Pestaña Actions > "Publicar Mac Intel" > Run workflow > escribe la versión (ej. 1.0.3) > Run.
+# El Release v<versión> se crea en este repositorio y se sube el .dmg. Zentrya Control lo descarga directo.
+name: Publicar Mac Intel
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión (ejemplo: 1.0.3, sin la v)"
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: publicar-mac-repo
+  cancel-in-progress: false
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    env:
+      V: ${{ github.event.inputs.version }}
+      N: Intel
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar 7-Zip
+        run: sudo apt-get update -y && sudo apt-get install -y p7zip-full
+      - name: Unir y descomprimir las partes
+        run: |
+          set -e
+          [ -f "partes/Zentrya-POS-Mac-$N-$V.zip" ] || { echo "Falta partes/Zentrya-POS-Mac-$N-$V.zip"; exit 1; }
+          mkdir -p salida
+          (cd partes && 7z x -y -o../salida "Zentrya-POS-Mac-$N-$V.zip" > /dev/null)
+          ls -l salida
+          F="salida/Zentrya-POS-Mac-$N-$V.dmg"
+          [ -f "$F" ] || { echo "No salió el archivo $F"; exit 1; }
+          [ "$(stat -c%s "$F")" -gt 50000000 ] || { echo "$F es muy pequeño: partes incompletas"; exit 1; }
+      - name: Crear el Release (si no existe) y subir el .dmg
+        run: |
+          if ! gh release view "v$V" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "v$V" --repo "$GITHUB_REPOSITORY" --title "Zentrya POS Mac $V" --latest \
+              --notes "Zentrya POS para Mac $V. Descarga el archivo según tu Mac: AppleSilicon (chips M1 a M4) o Intel. Sin actualización automática: descarga la versión nueva y reemplaza la app en Aplicaciones. La primera vez: clic derecho > Abrir."
+          fi
+          gh release upload "v$V" "salida/Zentrya-POS-Mac-$N-$V.dmg" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Borrar las partes de Intel del repositorio
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git pull --rebase -q || true
+          git rm -q --ignore-unmatch partes/Zentrya-POS-Mac-$N-$V.*
+          git commit -m "Limpiar partes de Intel $V" || true
+          git push || true
